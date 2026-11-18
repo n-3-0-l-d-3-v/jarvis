@@ -120,9 +120,13 @@ def ask(
             err=True,
         )
         sys.exit(2)
-    elif not tool_args_raw and tool_arg_key:
-        arguments = {tool_arg_key: text}
     else:
+        # The request text fills the default tool's text argument; --tool-arg
+        # values are layered on top (and win on the same key). Only for the
+        # default tool: another tool's argument names are its own. (Issue #1:
+        # any --tool-arg used to drop the request text entirely.)
+        if tool_arg_key and resolved_tool == agent.default_tool:
+            arguments[tool_arg_key] = text
         for raw in tool_args_raw:
             if "=" not in raw:
                 click.echo(f"error: --tool-arg must be key=value, got '{raw}'", err=True)

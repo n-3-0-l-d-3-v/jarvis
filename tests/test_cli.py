@@ -109,6 +109,47 @@ class TestAskCommand:
         assert "default_tool" in result.output or "--tool" in result.output
 
 
+class TestAskToolArgs:
+    """Issue #1 (reported by @mattabate): --tool-arg must add to the request
+    text, not replace it."""
+
+    @pytest.fixture
+    def sent(self, monkeypatch):
+        from types import SimpleNamespace
+        from jarvis import cli as cli_mod
+
+        calls = []
+
+        async def fake_call_tool(agent, tool, arguments, project_path=None):
+            calls.append((tool, arguments))
+            return SimpleNamespace(text="ok", is_error=False)
+
+        monkeypatch.setenv("JARVIS_DISABLE_LOCAL_CLASSIFIER", "1")
+        monkeypatch.setattr(cli_mod, "call_tool", fake_call_tool)
+        return calls
+
+    def test_tool_arg_augments_the_request_text(self, runner, sent):
+        result = runner.invoke(cli, ["ask", "find foo", "--agent", "friday", "--tool-arg", "limit=5"])
+        assert result.exit_code == 0, result.output
+        assert sent == [("ask_knowledge_base", {"question": "find foo", "limit": "5"})]
+
+    def test_no_tool_arg_still_sends_the_text(self, runner, sent):
+        runner.invoke(cli, ["ask", "find foo", "--agent", "friday"])
+        assert sent == [("ask_knowledge_base", {"question": "find foo"})]
+
+    def test_explicit_tool_arg_wins_on_the_same_key(self, runner, sent):
+        runner.invoke(cli, ["ask", "find foo", "--agent", "friday", "--tool-arg", "question=override"])
+        assert sent == [("ask_knowledge_base", {"question": "override"})]
+
+    def test_text_not_injected_into_a_non_default_tool(self, runner, sent):
+        runner.invoke(cli, ["ask", "find foo", "--agent", "friday", "--tool", "search_notes", "--tool-arg", "query=redis"])
+        assert sent == [("search_notes", {"query": "redis"})]
+
+    def test_malformed_tool_arg_still_rejected(self, runner, sent):
+        result = runner.invoke(cli, ["ask", "find foo", "--agent", "friday", "--tool-arg", "limit"])
+        assert result.exit_code == 2 and sent == []
+
+
 class TestDailyCommand:
     def test_daily_runs_and_prints_json(self, runner):
         result = runner.invoke(cli, ["daily"])
